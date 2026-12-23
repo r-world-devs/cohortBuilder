@@ -578,7 +578,10 @@ calculate_datetime_step <- function(min_date, max_date) {
     "weeks" = 604800L, "months" = 2592000L, "years" = 31104000L
   )
   time_span <- as.numeric(max_date) - as.numeric(min_date)
-  num_elements <- as.integer(time_span / steps)
+  if (length(time_span) != 1L || !is.finite(time_span) || time_span < 0.0) {
+    return(steps[length(steps)])
+  }
+  num_elements <- trunc(time_span / steps)
   idx <- which(num_elements <= 200L)[1L]
   if (!is.na(idx)) return(steps[idx])
   steps[length(steps)]
@@ -602,11 +605,14 @@ S7::method(cb_get_filter_stats, list(CbFilterDatetimeRange, tblist_class)) <- fu
   }
   extra_params <- filter@extra
 
-  data_object[[dataset]][[variable]] <- as.numeric(data_object[[dataset]][[variable]])
+  values <- as.numeric(data_object[[dataset]][[variable]])
+  data_object[[dataset]][[variable]] <- values
+  has_values <- !all(is.na(values))
+  has_finite <- any(is.finite(values))
 
-  if (is.null(extra_params$step) && !identical(length(data_object[[dataset]][[variable]]), 0L)) {
-    min_val <- min(data_object[[dataset]][[variable]], na.rm = TRUE)
-    max_val <- max(data_object[[dataset]][[variable]], na.rm = TRUE)
+  if (is.null(extra_params$step) && has_finite) {
+    min_val <- min(values, na.rm = TRUE)
+    max_val <- max(values, na.rm = TRUE)
     extra_params$step <- unname(calculate_datetime_step(min_val, max_val))
   }
 
@@ -614,10 +620,10 @@ S7::method(cb_get_filter_stats, list(CbFilterDatetimeRange, tblist_class)) <- fu
     frequencies = if ("frequencies" %in% name) {
       get_range_frequencies(data_object, dataset, variable, extra_params)
     },
-    min = if ("min" %in% name) min(data_object[[dataset]][[variable]], na.rm = TRUE),
-    max = if ("max" %in% name) max(data_object[[dataset]][[variable]], na.rm = TRUE),
-    n_data = if ("n_data" %in% name) length(stats::na.omit(data_object[[dataset]][[variable]])),
-    n_missing = if ("n_missing" %in% name) sum(is.na(data_object[[dataset]][[variable]]))
+    min = if ("min" %in% name) if (has_values) min(values, na.rm = TRUE) else Inf,
+    max = if ("max" %in% name) if (has_values) max(values, na.rm = TRUE) else -Inf,
+    n_data = if ("n_data" %in% name) length(stats::na.omit(values)),
+    n_missing = if ("n_missing" %in% name) sum(is.na(values))
   )
   if (length(name) == 1L) stats[[name]] else stats[name]
 }
@@ -627,11 +633,12 @@ S7::method(cb_plot_filter_data, list(CbFilterDatetimeRange, tblist_class)) <- fu
 ) {
   dataset <- filter@dataset
   variable <- filter@variable
-  if (nrow(data_object[[dataset]])) {
+  values <- data_object[[dataset]][[variable]]
+  if (any(is.finite(values))) {
     if (is.null(breaks)) {
       breaks <- names(calculate_datetime_step(
-        min(data_object[[dataset]][[variable]], na.rm = TRUE),
-        max(data_object[[dataset]][[variable]], na.rm = TRUE)
+        min(values, na.rm = TRUE),
+        max(values, na.rm = TRUE)
       ))
     }
     graphics::hist(data_object[[dataset]][[variable]], ..., breaks = breaks)

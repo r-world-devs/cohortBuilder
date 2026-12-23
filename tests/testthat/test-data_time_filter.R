@@ -133,3 +133,74 @@ test_that("datetime_range high level test", {
   # Check if filtered data matches expected data, ignoring attributes
   expect_equal(filtered_data, expected_data, ignore_attr = TRUE)
 })
+
+test_that("calculate_datetime_step handles wide and non-finite ranges without warning", {
+  min_wide <- as.POSIXct("0001-01-01 00:00:00", tz = "UTC")
+  max_wide <- as.POSIXct("5000-01-01 00:00:00", tz = "UTC")
+  expect_no_warning(
+    step_wide <- calculate_datetime_step(min_wide, max_wide)
+  )
+  expect_identical(unname(step_wide), 31104000L)
+
+  expect_no_warning(
+    step_inf <- calculate_datetime_step(Inf, -Inf)
+  )
+  expect_identical(unname(step_inf), 31104000L)
+
+  expect_no_warning(
+    step_empty <- calculate_datetime_step(numeric(0L), numeric(0L))
+  )
+  expect_identical(step_empty, c(years = 31104000L))
+})
+
+test_that("datetime_range plot and stats handle all-NA, Inf, and wide-range data without warning", {
+  source <- set_source(
+    tblist(
+      d = data.frame(
+        ts = as.POSIXct(c("2026-02-24 10:00:00", "2026-02-24 11:00:00"), tz = "UTC")
+      )
+    )
+  )
+  flt <- filter("datetime_range", variable = "ts", range = NA, dataset = "d")
+
+  all_na_data <- list(d = data.frame(ts = as.POSIXct(c(NA, NA))))
+  stats <- expect_no_warning(
+    cb_get_filter_stats(flt, source, all_na_data)
+  )
+  expect_identical(stats$n_data, 0L)
+  expect_identical(stats$n_missing, 2L)
+  expect_identical(stats$min, Inf)
+  expect_identical(stats$max, -Inf)
+  expect_identical(nrow(stats$frequencies), 0L)
+
+  inf_data <- list(d = data.frame(ts = as.POSIXct(c(Inf, NA))))
+  inf_stats <- expect_no_warning(
+    cb_get_filter_stats(flt, source, inf_data)
+  )
+  expect_identical(inf_stats$n_data, 1L)
+  expect_identical(inf_stats$n_missing, 1L)
+  expect_identical(inf_stats$min, Inf)
+  expect_identical(inf_stats$max, Inf)
+  expect_identical(inf_stats$frequencies$l_bound, Inf)
+  expect_identical(inf_stats$frequencies$u_bound, Inf)
+
+  withr::local_pdf(NULL)
+  plot_na <- expect_no_warning(
+    expect_no_error(
+      cb_plot_filter_data(flt, source, all_na_data)
+    )
+  )
+  expect_false(inherits(plot_na, "histogram"))
+
+  wide_data <- list(
+    d = data.frame(
+      ts = as.POSIXct(c("0001-01-01 00:00:00", "5000-01-01 00:00:00"), tz = "UTC")
+    )
+  )
+  plot_wide <- expect_no_warning(
+    expect_no_error(
+      cb_plot_filter_data(flt, source, wide_data)
+    )
+  )
+  expect_s3_class(plot_wide, "histogram")
+})
